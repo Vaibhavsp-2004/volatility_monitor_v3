@@ -42,6 +42,7 @@ export const Header: React.FC<HeaderProps> = ({ activePage, onPageChange }) => {
     theme,
     toggleTheme,
     connectionStatus,
+    dataMode,
     isDemoMode,
     backendUrl,
     setSettingsOpen,
@@ -153,37 +154,40 @@ export const Header: React.FC<HeaderProps> = ({ activePage, onPageChange }) => {
 
           {/* Right: Controls & Badges */}
           <div className="flex items-center gap-2">
-            {/* Connection Status Pill */}
-            <div
-              className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-medium border ${
-                connectionStatus === 'Live' || connectionStatus === 'Binance Live'
-                  ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                  : connectionStatus === 'Reconnecting' || connectionStatus === 'Connecting'
-                  ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
-                  : connectionStatus === 'Demo'
-                  ? 'bg-purple-500/10 text-purple-400 border-purple-500/30'
-                  : 'bg-rose-500/10 text-rose-400 border-rose-500/30'
+            {/* Interactive Data Source Mode Pill / Button */}
+            <button
+              onClick={() => setSettingsOpen(true)}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-mono font-bold border transition cursor-pointer shadow-sm ${
+                dataMode === 'binance'
+                  ? 'bg-emerald-500/15 text-emerald-400 border-emerald-500/40 shadow-[0_0_12px_rgba(16,185,129,0.25)] hover:bg-emerald-500/25'
+                  : dataMode === 'fastapi'
+                  ? 'bg-cyan-500/15 text-cyan-300 border-cyan-500/40 hover:bg-cyan-500/25'
+                  : 'bg-purple-500/15 text-purple-300 border-purple-500/40 hover:bg-purple-500/25'
               }`}
-              title={`Pipeline connection: ${connectionStatus}`}
+              title="Click to switch between Binance Live, FastAPI backend, or Demo"
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  connectionStatus === 'Live' || connectionStatus === 'Binance Live'
+                  dataMode === 'binance'
                     ? 'bg-emerald-400 shadow-[0_0_8px_#34d399] animate-pulse'
-                    : connectionStatus === 'Reconnecting' || connectionStatus === 'Connecting'
-                    ? 'bg-amber-400 animate-pulse'
-                    : connectionStatus === 'Demo'
-                    ? 'bg-purple-400 shadow-[0_0_6px_#c084fc]'
-                    : 'bg-rose-400'
+                    : dataMode === 'fastapi'
+                    ? 'bg-cyan-400'
+                    : 'bg-purple-400'
                 }`}
               />
-              <span>{connectionStatus}</span>
-            </div>
+              <span>
+                {dataMode === 'binance'
+                  ? 'Binance Live'
+                  : dataMode === 'fastapi'
+                  ? 'FastAPI'
+                  : 'Demo Mode'}
+              </span>
+            </button>
 
             {/* Time Mode Toggle */}
             <button
               onClick={toggleTimeMode}
-              className="px-2.5 py-1 rounded-md text-xs font-mono font-semibold bg-slate-900 border border-slate-800 text-slate-300 hover:text-cyan-300 hover:border-slate-700 transition flex items-center gap-1.5 cursor-pointer shadow-sm"
+              className="px-2.5 py-1.5 rounded-md text-xs font-mono font-semibold bg-slate-900 border border-slate-800 text-slate-300 hover:text-cyan-300 hover:border-slate-700 transition flex items-center gap-1.5 cursor-pointer shadow-sm"
               title={`Switch time display (current: ${timeMode})`}
             >
               <Clock size={13} className="text-slate-400" />

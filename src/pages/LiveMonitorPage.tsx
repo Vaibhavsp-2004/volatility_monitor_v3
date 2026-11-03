@@ -54,6 +54,8 @@ export const LiveMonitorPage: React.FC = () => {
     timeMode,
     selectedCoin,
     setSelectedCoin,
+    dataMode,
+    setSettingsOpen,
     isDemoMode,
   } = useApp();
 
@@ -172,6 +174,22 @@ export const LiveMonitorPage: React.FC = () => {
               />
             );
           })}
+
+          {/* Quick source indicator */}
+          <button
+            onClick={() => setSettingsOpen(true)}
+            className={`hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-mono font-semibold border transition cursor-pointer ml-1 ${
+              dataMode === 'binance'
+                ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30 hover:bg-emerald-500/20'
+                : dataMode === 'fastapi'
+                ? 'bg-cyan-500/10 text-cyan-400 border-cyan-500/30'
+                : 'bg-purple-500/10 text-purple-400 border-purple-500/30'
+            }`}
+            title="Click to configure data source"
+          >
+            <Radio size={11} className={dataMode === 'binance' ? 'animate-pulse text-emerald-400' : ''} />
+            <span>{dataMode === 'binance' ? 'Live Binance Stream' : dataMode === 'fastapi' ? 'FastAPI' : 'Demo Sandbox'}</span>
+          </button>
         </div>
 
         <div className="flex items-center gap-3 text-xs text-slate-400">
