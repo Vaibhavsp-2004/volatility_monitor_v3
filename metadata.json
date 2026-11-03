@@ -1,0 +1,6 @@
+{
+  "name": "Crypto Volatility Monitor",
+  "description": "Real-time cryptocurrency volatility monitor and spike detector with Binance live data, multi-horizon realized volatility, EWMA, Parkinson volatility, and historical regime analysis.",
+  "permissions": [],
+  "capabilities": []
+}

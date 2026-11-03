@@ -1,0 +1,46 @@
+kafka:
+  broker: localhost:9092
+  topics:
+    ticks: crypto-ticks
+    klines: crypto-klines-1m
+    volatility: crypto-volatility
+    alerts: crypto-alerts
+    klines_replay: crypto-klines-1m-replay
+    volatility_replay: crypto-volatility-replay
+    alerts_replay: crypto-alerts-replay
+
+binance:
+  base_ws_url: wss://stream.binance.com:9443/stream?streams={streams}
+  fallback_ws_url: wss://data-stream.binance.vision/stream?streams={streams}
+  rest_url: https://api.binance.com/api/v3/klines
+  symbols: [BTCUSDT, ETHUSDT, SOLUSDT]
+
+live:
+  buffer_minutes: 1560          # 26 h
+  startup_backfill_minutes: 60  # producer publishes this much on start
+  ws_rotate_hours: 23
+  trade_throttle_seconds: 1
+  metrics_interval_seconds: 30
+
+features:
+  ewma_lambda: 0.94
+  min_valid_fraction: 0.8
+
+detector:
+  baseline_points: 1440         # 24 h of 15m-vol values
+  min_baseline_points: 120
+  min_std_ratio: 0.1            # std floor = 10% of baseline mean
+  elevated_z: 3.0
+  high_z: 5.0
+  exit_z: 1.5
+  exit_confirm_minutes: 5
+  floor:                        # absolute 15m vol floor (std of 1m log returns)
+    default: 0.0010
+    ETHUSDT: 0.0012
+    SOLUSDT: 0.0015
+  cooldown_minutes:
+    default: 30
+
+paths:
+  alerts_file: data/alerts/alerts.jsonl
+  alerts_replay_file: data/alerts/alerts_replay.jsonl
