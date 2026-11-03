@@ -3,6 +3,7 @@ import {
   AlertItem,
   CoinSymbol,
   ConnectionStatus,
+  DataSourceMode,
   LiveStateSnapshot,
   PipelineHealth,
   TimeMode,
@@ -17,6 +18,8 @@ interface AppContextValue {
   setTheme: (t: 'dark' | 'light') => void;
   toggleTheme: () => void;
   connectionStatus: ConnectionStatus;
+  dataMode: DataSourceMode;
+  setDataMode: (mode: DataSourceMode) => void;
   isDemoMode: boolean;
   toggleDemoMode: (val?: boolean) => void;
   backendUrl: string;
@@ -45,15 +48,10 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     return (getStoredValue('cvm_theme', 'dark') as 'dark' | 'light') || 'dark';
   });
 
+  const [dataMode, setDataModeState] = useState<DataSourceMode>(api.getMode());
   const [connectionStatus, setConnectionStatus] = useState<ConnectionStatus>(api.getConnectionStatus());
-  const [isDemoMode, setIsDemoMode] = useState<boolean>(api.isDemo());
   const [backendUrl, setBackendUrlState] = useState<string>(api.getBaseUrl());
-  const [liveState, setLiveState] = useState<LiveStateSnapshot>(() => ({
-    server_time: new Date().toISOString(),
-    symbols: {},
-    recent: {},
-    alerts: [],
-  }));
+  const [liveState, setLiveState] = useState<LiveStateSnapshot>(() => api.getLiveStateSync());
   const [pipelineHealth, setPipelineHealth] = useState<PipelineHealth>(() => ({
     kafka_ok: true,
     last_error: null,
@@ -64,7 +62,7 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     },
     avg_latency_ms: null,
     processor_stale: false,
-    ws_clients: 0,
+    ws_clients: 1,
   }));
 
   const [latestAlert, setLatestAlert] = useState<AlertItem | null>(null);
@@ -84,33 +82,6 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     }
     setStoredValue('cvm_theme', theme);
   }, [theme]);
-
-  // Initial backend health check on mount
-  useEffect(() => {
-    let isMounted = true;
-    const checkInitialHealth = async () => {
-      const res = await api.checkHealth();
-      if (!isMounted) return;
-      if (!res.reachable) {
-        // Switch to demo mode automatically if real backend was attempted or default failed
-        if (!api.isDemo()) {
-          api.setDemoMode(true);
-          setIsDemoMode(true);
-          setShowBackendUnreachableBanner(true);
-        } else {
-          // If starting in demo mode, show banner if user tries to switch or if desired
-          setShowBackendUnreachableBanner(false);
-        }
-      } else {
-        setShowBackendUnreachableBanner(false);
-      }
-    };
-
-    checkInitialHealth();
-    return () => {
-      isMounted = false;
-    };
-  }, []);
 
   // Subscriptions to API live state
   useEffect(() => {
@@ -146,13 +117,23 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setTheme(theme === 'dark' ? 'light' : 'dark');
   };
 
-  const toggleDemoMode = (val?: boolean) => {
-    const nextVal = typeof val === 'boolean' ? val : !isDemoMode;
-    setIsDemoMode(nextVal);
-    api.setDemoMode(nextVal);
-    if (!nextVal) {
+  const setDataMode = (mode: DataSourceMode) => {
+    setDataModeState(mode);
+    api.setMode(mode);
+    if (mode === 'fastapi') {
+      api.checkHealth().then((res) => {
+        if (!res.reachable) {
+          setShowBackendUnreachableBanner(true);
+        }
+      });
+    } else {
       setShowBackendUnreachableBanner(false);
     }
+  };
+
+  const toggleDemoMode = (val?: boolean) => {
+    const nextVal = typeof val === 'boolean' ? val : dataMode !== 'demo';
+    setDataMode(nextVal ? 'demo' : 'binance');
   };
 
   const updateBackendUrl = (url: string) => {
@@ -188,7 +169,9 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         setTheme,
         toggleTheme,
         connectionStatus,
-        isDemoMode,
+        dataMode,
+        setDataMode,
+        isDemoMode: dataMode === 'demo',
         toggleDemoMode,
         backendUrl,
         updateBackendUrl,

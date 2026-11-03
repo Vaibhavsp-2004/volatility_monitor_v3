@@ -2,7 +2,8 @@ export type CoinSymbol = 'BTCUSDT' | 'ETHUSDT' | 'SOLUSDT';
 export type Tier = 'Normal' | 'Elevated' | 'High';
 export type Regime = 'Low' | 'Normal' | 'Elevated' | 'High' | 'Extreme';
 export type TimeMode = 'UTC' | 'Local';
-export type ConnectionStatus = 'Live' | 'Reconnecting' | 'Offline' | 'Demo';
+export type ConnectionStatus = 'Live' | 'Binance Live' | 'Connecting' | 'Reconnecting' | 'Offline' | 'Demo';
+export type DataSourceMode = 'binance' | 'fastapi' | 'demo';
 
 export interface DetectorConfig {
   baseline_points: number;

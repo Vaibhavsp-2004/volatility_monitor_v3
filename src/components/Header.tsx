@@ -156,9 +156,9 @@ export const Header: React.FC<HeaderProps> = ({ activePage, onPageChange }) => {
             {/* Connection Status Pill */}
             <div
               className={`hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-mono font-medium border ${
-                connectionStatus === 'Live'
+                connectionStatus === 'Live' || connectionStatus === 'Binance Live'
                   ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
-                  : connectionStatus === 'Reconnecting'
+                  : connectionStatus === 'Reconnecting' || connectionStatus === 'Connecting'
                   ? 'bg-amber-500/10 text-amber-400 border-amber-500/30'
                   : connectionStatus === 'Demo'
                   ? 'bg-purple-500/10 text-purple-400 border-purple-500/30'
@@ -168,9 +168,9 @@ export const Header: React.FC<HeaderProps> = ({ activePage, onPageChange }) => {
             >
               <span
                 className={`w-2 h-2 rounded-full ${
-                  connectionStatus === 'Live'
-                    ? 'bg-emerald-400 shadow-[0_0_6px_#34d399]'
-                    : connectionStatus === 'Reconnecting'
+                  connectionStatus === 'Live' || connectionStatus === 'Binance Live'
+                    ? 'bg-emerald-400 shadow-[0_0_8px_#34d399] animate-pulse'
+                    : connectionStatus === 'Reconnecting' || connectionStatus === 'Connecting'
                     ? 'bg-amber-400 animate-pulse'
                     : connectionStatus === 'Demo'
                     ? 'bg-purple-400 shadow-[0_0_6px_#c084fc]'
@@ -230,7 +230,7 @@ export const Header: React.FC<HeaderProps> = ({ activePage, onPageChange }) => {
             <span className="text-slate-400">Connection Status:</span>
             <span
               className={`inline-flex items-center gap-1.5 px-2 py-0.5 rounded font-mono text-[11px] font-medium border ${
-                connectionStatus === 'Live'
+                connectionStatus === 'Live' || connectionStatus === 'Binance Live'
                   ? 'bg-emerald-500/10 text-emerald-400 border-emerald-500/30'
                   : connectionStatus === 'Demo'
                   ? 'bg-purple-500/10 text-purple-400 border-purple-500/30'

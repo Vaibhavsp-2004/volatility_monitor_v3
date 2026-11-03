@@ -161,9 +161,21 @@ export function formatRelativeTime(tsOrIso: number | string | Date | null | unde
 
   let tMs: number;
   if (typeof tsOrIso === 'number') {
-    tMs = tsOrIso < 1e11 ? tsOrIso * 1000 : tsOrIso;
+    if (tsOrIso > 1e14) {
+      tMs = Math.floor(tsOrIso / 1000);
+    } else if (tsOrIso > 1e11) {
+      tMs = tsOrIso;
+    } else {
+      tMs = tsOrIso * 1000;
+    }
   } else if (typeof tsOrIso === 'string') {
-    tMs = new Date(tsOrIso).getTime();
+    const trimmed = tsOrIso.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed);
+      tMs = num > 1e14 ? Math.floor(num / 1000) : num > 1e11 ? num : num * 1000;
+    } else {
+      tMs = new Date(trimmed).getTime();
+    }
   } else {
     tMs = tsOrIso.getTime();
   }

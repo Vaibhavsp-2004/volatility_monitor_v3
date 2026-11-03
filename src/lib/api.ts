@@ -5,6 +5,7 @@ import {
   CompareCorrelationResponse,
   CompareRollingResponse,
   ConnectionStatus,
+  DataSourceMode,
   HistoryDistributionResponse,
   HistoryDrawdownResponse,
   HistoryHeatmapResponse,
@@ -15,7 +16,6 @@ import {
   LiveStateSnapshot,
   PipelineHealth,
   QualityMeta,
-  SymbolLiveState,
   SymbolMeta,
   VolRow,
 } from '../types';
@@ -36,6 +36,7 @@ import {
   getDemoSeries,
   getInitialLiveState,
 } from './demoData';
+import { BinanceLiveEngine } from './binanceLive';
 
 // Memory fallback for localStorage
 const memoryStorage: Record<string, string> = {};
@@ -61,7 +62,8 @@ export const DEFAULT_BACKEND_URL = 'http://localhost:8000';
 
 class ApiClient {
   private baseUrl: string = getStoredValue('cvm_backend_url', DEFAULT_BACKEND_URL);
-  private demoMode: boolean = getStoredValue('cvm_demo_mode', 'true') === 'true';
+  // Default to 'binance' mode so the app fetches real live data from Binance immediately!
+  private mode: DataSourceMode = (getStoredValue('cvm_data_mode', 'binance') as DataSourceMode) || 'binance';
 
   // Live state cache
   private liveState: LiveStateSnapshot = getInitialLiveState();
@@ -71,7 +73,10 @@ class ApiClient {
   private statusListeners: Set<(status: ConnectionStatus) => void> = new Set();
   private healthListeners: Set<(health: PipelineHealth) => void> = new Set();
 
-  private connectionStatus: ConnectionStatus = 'Demo';
+  private connectionStatus: ConnectionStatus = 'Binance Live';
+  private binanceEngine: BinanceLiveEngine;
+
+  // Real FastAPI backend state
   private ws: WebSocket | null = null;
   private wsReconnectTimeout: any = null;
   private wsReconnectDelay: number = 1000;
@@ -79,9 +84,56 @@ class ApiClient {
   private demoInterval: any = null;
 
   constructor() {
-    if (this.demoMode) {
+    this.binanceEngine = new BinanceLiveEngine(
+      (st) => {
+        if (this.mode === 'binance') {
+          this.liveState = st;
+          this.notifyListeners();
+        }
+      },
+      (alert) => {
+        if (this.mode === 'binance') {
+          this.alertListeners.forEach((fn) => fn(alert));
+        }
+      },
+      (st) => {
+        if (this.mode === 'binance') {
+          this.updateStatus(st as ConnectionStatus);
+        }
+      }
+    );
+
+    this.initMode(this.mode);
+  }
+
+  public getMode(): DataSourceMode {
+    return this.mode;
+  }
+
+  public setMode(mode: DataSourceMode) {
+    this.mode = mode;
+    setStoredValue('cvm_data_mode', mode);
+    this.initMode(mode);
+  }
+
+  private initMode(mode: DataSourceMode) {
+    this.stopAll();
+
+    if (mode === 'binance') {
+      this.updateStatus('Binance Live');
+      this.binanceEngine.start();
+    } else if (mode === 'fastapi') {
+      this.startRealStream();
+    } else {
       this.startDemoStream();
+      this.updateStatus('Demo');
     }
+  }
+
+  private stopAll() {
+    this.binanceEngine.stop();
+    this.stopRealStream();
+    this.stopDemoStream();
   }
 
   public getBaseUrl(): string {
@@ -91,26 +143,13 @@ class ApiClient {
   public setBaseUrl(url: string) {
     this.baseUrl = url.replace(/\/+$/, '');
     setStoredValue('cvm_backend_url', this.baseUrl);
-    if (!this.demoMode) {
+    if (this.mode === 'fastapi') {
       this.reconnect();
     }
   }
 
   public isDemo(): boolean {
-    return this.demoMode;
-  }
-
-  public setDemoMode(demo: boolean) {
-    this.demoMode = demo;
-    setStoredValue('cvm_demo_mode', demo ? 'true' : 'false');
-    if (demo) {
-      this.stopRealStream();
-      this.startDemoStream();
-      this.updateStatus('Demo');
-    } else {
-      this.stopDemoStream();
-      this.startRealStream();
-    }
+    return this.mode === 'demo';
   }
 
   public getConnectionStatus(): ConnectionStatus {
@@ -147,7 +186,7 @@ class ApiClient {
     return () => this.healthListeners.delete(fn);
   }
 
-  // --- Real Backend Network Calls ---
+  // --- Real FastAPI Backend Network Calls ---
   private async fetchWithTimeout<T>(path: string, timeoutMs = 6000): Promise<T> {
     const controller = new AbortController();
     const id = setTimeout(() => controller.abort(), timeoutMs);
@@ -167,7 +206,6 @@ class ApiClient {
     }
   }
 
-  // Check health of backend
   public async checkHealth(): Promise<{ reachable: boolean; status?: string; error?: string }> {
     try {
       const data = await this.fetchWithTimeout<{ status: string; symbols: string[] }>('/health', 3500);
@@ -180,14 +218,11 @@ class ApiClient {
   // --- Demo Stream generator ---
   private startDemoStream() {
     if (this.demoInterval) return;
-    this.updateStatus('Demo');
-
     let tickCounter = 0;
     this.demoInterval = setInterval(() => {
       tickCounter++;
       const symbols: CoinSymbol[] = ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
 
-      // Tick update every 1 second
       for (const s of symbols) {
         const cur = this.liveState.symbols[s];
         if (!cur || !cur.price) continue;
@@ -205,10 +240,8 @@ class ApiClient {
         };
       }
 
-      // 1-minute VolRow simulated every 5 seconds (tickCounter % 5 === 0)
       if (tickCounter % 5 === 0) {
         const nowMs = Date.now();
-        // Occasional spike every 35 ticks (~3 mins in demo time)
         const isSpikeTime = tickCounter % 35 === 0;
         const spikeSymbol = isSpikeTime
           ? symbols[Math.floor(Math.random() * symbols.length)]
@@ -219,17 +252,13 @@ class ApiClient {
           const tierOverride = spikeSymbol === s ? 'High' : undefined;
           const volRow = generateVolRow(s, price, nowMs, tierOverride);
 
-          // Update symbol
           this.liveState.symbols[s].vol = volRow;
-
-          // Append to recent
           if (!this.liveState.recent[s]) this.liveState.recent[s] = [];
           this.liveState.recent[s].push(volRow);
           if (this.liveState.recent[s].length > 240) {
             this.liveState.recent[s].shift();
           }
 
-          // Trigger alert if High / Elevated
           if (volRow.tier !== 'Normal') {
             const isEscalation = Math.random() > 0.6;
             const episodeStart = new Date(nowMs - 60000).toISOString();
@@ -250,14 +279,11 @@ class ApiClient {
               first_time: episodeStart,
               escalated: isEscalation,
             };
-
-            // Merge or prepend
             this.handleIncomingAlert(alert);
           }
         }
       }
 
-      // Update pipeline message counter & ages
       this.pipelineHealth.topics.ticks.messages += 3;
       this.pipelineHealth.topics.ticks.last_message_age_s = 0.5;
       if (tickCounter % 5 === 0) {
@@ -277,12 +303,11 @@ class ApiClient {
     }
   }
 
-  // --- Real Live WebSocket & Polling Fallback ---
+  // --- Real Live FastAPI WebSocket ---
   private startRealStream() {
     this.stopRealStream();
     this.updateStatus('Reconnecting');
 
-    // Convert http:// to ws:// and https:// to wss://
     const wsUrl = this.baseUrl
       .replace(/^http:\/\//, 'ws://')
       .replace(/^https:\/\//, 'wss://') + '/ws/live';
@@ -311,9 +336,9 @@ class ApiClient {
 
       this.ws.onclose = () => {
         this.ws = null;
-        if (!this.demoMode) {
+        if (this.mode === 'fastapi') {
           this.updateStatus('Reconnecting');
-          this.startPolling(); // poll while WS is reconnecting
+          this.startPolling();
           this.scheduleWsReconnect();
         }
       };
@@ -327,11 +352,10 @@ class ApiClient {
   private scheduleWsReconnect() {
     if (this.wsReconnectTimeout) clearTimeout(this.wsReconnectTimeout);
     this.wsReconnectTimeout = setTimeout(() => {
-      if (!this.demoMode) {
+      if (this.mode === 'fastapi') {
         this.startRealStream();
       }
     }, this.wsReconnectDelay);
-    // Exponential backoff up to 30 seconds
     this.wsReconnectDelay = Math.min(30000, this.wsReconnectDelay * 1.5);
   }
 
@@ -375,13 +399,7 @@ class ApiClient {
   }
 
   public reconnect() {
-    if (this.demoMode) {
-      this.stopDemoStream();
-      this.startDemoStream();
-    } else {
-      this.stopRealStream();
-      this.startRealStream();
-    }
+    this.initMode(this.mode);
   }
 
   private handleWsMessage(msg: any) {
@@ -434,7 +452,6 @@ class ApiClient {
   }
 
   private handleIncomingAlert(alert: AlertItem) {
-    // If escalated or update=true: merge with same id
     const existingIdx = this.liveState.alerts.findIndex((a) => a.id === alert.id);
     if (existingIdx !== -1) {
       const prev = this.liveState.alerts[existingIdx];
@@ -457,21 +474,25 @@ class ApiClient {
   }
 
   // ==========================================
-  // Public Endpoint Methods (Real or Demo)
+  // Public Endpoint Methods (Binance Live / FastAPI / Demo)
   // ==========================================
 
   public async getSymbols(): Promise<SymbolMeta[]> {
-    if (this.demoMode) {
-      return [...SYMBOLS_META];
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<SymbolMeta[]>('/symbols');
+      } catch {}
     }
-    return this.fetchWithTimeout<SymbolMeta[]>('/symbols');
+    return [...SYMBOLS_META];
   }
 
   public async getQuality(): Promise<Record<string, QualityMeta>> {
-    if (this.demoMode) {
-      return { ...QUALITY_META };
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<Record<string, QualityMeta>>('/quality');
+      } catch {}
     }
-    return this.fetchWithTimeout<Record<string, QualityMeta>>('/quality');
+    return { ...QUALITY_META };
   }
 
   public async getSeries(
@@ -481,13 +502,21 @@ class ApiClient {
     to?: string,
     maxPoints = 5000
   ): Promise<HistorySeriesResponse> {
-    if (this.demoMode) {
-      return getDemoSeries(symbol, bucket, maxPoints);
+    if (this.mode === 'binance') {
+      try {
+        return await this.binanceEngine.fetchHistoricalSeries(symbol, bucket, maxPoints);
+      } catch (err) {
+        console.warn('Binance REST fetch failed, using fallback series:', err);
+      }
+    } else if (this.mode === 'fastapi') {
+      try {
+        const params = new URLSearchParams({ symbol, bucket, max_points: String(maxPoints) });
+        if (from) params.set('from', from);
+        if (to) params.set('to', to);
+        return await this.fetchWithTimeout<HistorySeriesResponse>(`/history/series?${params.toString()}`);
+      } catch {}
     }
-    const params = new URLSearchParams({ symbol, bucket, max_points: String(maxPoints) });
-    if (from) params.set('from', from);
-    if (to) params.set('to', to);
-    return this.fetchWithTimeout<HistorySeriesResponse>(`/history/series?${params.toString()}`);
+    return getDemoSeries(symbol, bucket, maxPoints);
   }
 
   public async getRolling(
@@ -496,45 +525,55 @@ class ApiClient {
     from?: string,
     to?: string
   ): Promise<HistoryRollingResponse> {
-    if (this.demoMode) {
-      return getDemoRolling(symbol, days);
+    if (this.mode === 'fastapi') {
+      try {
+        const params = new URLSearchParams({ symbol, days: String(days) });
+        if (from) params.set('from', from);
+        if (to) params.set('to', to);
+        return await this.fetchWithTimeout<HistoryRollingResponse>(`/history/rolling?${params.toString()}`);
+      } catch {}
     }
-    const params = new URLSearchParams({ symbol, days: String(days) });
-    if (from) params.set('from', from);
-    if (to) params.set('to', to);
-    return this.fetchWithTimeout<HistoryRollingResponse>(`/history/rolling?${params.toString()}`);
+    return getDemoRolling(symbol, days);
   }
 
   public async getYearly(symbol: string): Promise<HistoryYearlyResponse> {
-    if (this.demoMode) {
-      return YEARLY_STATS[symbol] || YEARLY_STATS['BTCUSDT'];
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<HistoryYearlyResponse>(`/history/yearly?symbol=${encodeURIComponent(symbol)}`);
+      } catch {}
     }
-    return this.fetchWithTimeout<HistoryYearlyResponse>(`/history/yearly?symbol=${encodeURIComponent(symbol)}`);
+    return YEARLY_STATS[symbol] || YEARLY_STATS['BTCUSDT'];
   }
 
   public async getHeatmap(symbol: string, from?: string, to?: string): Promise<HistoryHeatmapResponse> {
-    if (this.demoMode) {
-      return getDemoHeatmap(symbol);
+    if (this.mode === 'fastapi') {
+      try {
+        const params = new URLSearchParams({ symbol });
+        if (from) params.set('from', from);
+        if (to) params.set('to', to);
+        return await this.fetchWithTimeout<HistoryHeatmapResponse>(`/history/heatmap?${params.toString()}`);
+      } catch {}
     }
-    const params = new URLSearchParams({ symbol });
-    if (from) params.set('from', from);
-    if (to) params.set('to', to);
-    return this.fetchWithTimeout<HistoryHeatmapResponse>(`/history/heatmap?${params.toString()}`);
+    return getDemoHeatmap(symbol);
   }
 
   public async getDrawdown(symbol: string): Promise<HistoryDrawdownResponse> {
-    if (this.demoMode) {
-      return getDemoDrawdown(symbol);
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<HistoryDrawdownResponse>(`/history/drawdown?symbol=${encodeURIComponent(symbol)}`);
+      } catch {}
     }
-    return this.fetchWithTimeout<HistoryDrawdownResponse>(`/history/drawdown?symbol=${encodeURIComponent(symbol)}`);
+    return getDemoDrawdown(symbol);
   }
 
   public async getDistribution(symbol: string, bins = 60): Promise<HistoryDistributionResponse> {
-    if (this.demoMode) {
-      const live = this.liveState.symbols[symbol]?.vol?.vol_1h;
-      return getDemoDistribution(symbol, live);
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<HistoryDistributionResponse>(`/history/distribution?symbol=${encodeURIComponent(symbol)}&bins=${bins}`);
+      } catch {}
     }
-    return this.fetchWithTimeout<HistoryDistributionResponse>(`/history/distribution?symbol=${encodeURIComponent(symbol)}&bins=${bins}`);
+    const live = this.liveState.symbols[symbol]?.vol?.vol_1h;
+    return getDemoDistribution(symbol, live);
   }
 
   public async getIntraday(
@@ -545,43 +584,51 @@ class ApiClient {
     detect = true,
     step = 1
   ): Promise<HistoryIntradayResponse> {
-    if (this.demoMode) {
-      return getDemoIntraday(symbol, from, to, detect);
+    if (this.mode === 'fastapi') {
+      try {
+        const params = new URLSearchParams({
+          symbol,
+          from,
+          to,
+          window: String(window),
+          detect: String(detect),
+          step: String(step),
+        });
+        return await this.fetchWithTimeout<HistoryIntradayResponse>(`/history/intraday?${params.toString()}`);
+      } catch {}
     }
-    const params = new URLSearchParams({
-      symbol,
-      from,
-      to,
-      window: String(window),
-      detect: String(detect),
-      step: String(step),
-    });
-    return this.fetchWithTimeout<HistoryIntradayResponse>(`/history/intraday?${params.toString()}`);
+    return getDemoIntraday(symbol, from, to, detect);
   }
 
   public async getCorrelation(bucket = '1d', from?: string, to?: string): Promise<CompareCorrelationResponse> {
-    if (this.demoMode) {
-      return getDemoCorrelation(bucket);
+    if (this.mode === 'fastapi') {
+      try {
+        const params = new URLSearchParams({ bucket });
+        if (from) params.set('from', from);
+        if (to) params.set('to', to);
+        return await this.fetchWithTimeout<CompareCorrelationResponse>(`/compare/correlation?${params.toString()}`);
+      } catch {}
     }
-    const params = new URLSearchParams({ bucket });
-    if (from) params.set('from', from);
-    if (to) params.set('to', to);
-    return this.fetchWithTimeout<CompareCorrelationResponse>(`/compare/correlation?${params.toString()}`);
+    return getDemoCorrelation(bucket);
   }
 
   public async getRollingCorrelation(a = 'BTCUSDT', b = 'ETHUSDT', days = 30): Promise<CompareRollingResponse> {
-    if (this.demoMode) {
-      return getDemoRollingCorrelation(a, b, days);
+    if (this.mode === 'fastapi') {
+      try {
+        const params = new URLSearchParams({ a, b, days: String(days) });
+        return await this.fetchWithTimeout<CompareRollingResponse>(`/compare/rolling-correlation?${params.toString()}`);
+      } catch {}
     }
-    const params = new URLSearchParams({ a, b, days: String(days) });
-    return this.fetchWithTimeout<CompareRollingResponse>(`/compare/rolling-correlation?${params.toString()}`);
+    return getDemoRollingCorrelation(a, b, days);
   }
 
   public async getAlertFiles(): Promise<string[]> {
-    if (this.demoMode) {
-      return ['alerts.jsonl', 'alerts_replay_202205.jsonl', 'alerts_replay_202211.jsonl'];
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<string[]>('/alerts/files');
+      } catch {}
     }
-    return this.fetchWithTimeout<string[]>('/alerts/files');
+    return ['alerts.jsonl', 'alerts_replay_202205.jsonl', 'alerts_replay_202211.jsonl'];
   }
 
   public async getAlerts(
@@ -591,30 +638,49 @@ class ApiClient {
     collapse = true,
     limit = 200
   ): Promise<AlertListResponse> {
-    if (this.demoMode) {
-      let items = [...this.liveState.alerts];
-      if (symbol) items = items.filter((a) => a.symbol === symbol.toUpperCase());
-      if (tier) items = items.filter((a) => a.tier.toLowerCase() === tier.toLowerCase());
-      return { count: items.length, items: items.slice(0, limit) };
+    if (this.mode === 'fastapi') {
+      try {
+        const params = new URLSearchParams({ source, collapse: String(collapse), limit: String(limit) });
+        if (symbol) params.set('symbol', symbol);
+        if (tier) params.set('tier', tier);
+        return await this.fetchWithTimeout<AlertListResponse>(`/alerts?${params.toString()}`);
+      } catch {}
     }
-    const params = new URLSearchParams({ source, collapse: String(collapse), limit: String(limit) });
-    if (symbol) params.set('symbol', symbol);
-    if (tier) params.set('tier', tier);
-    return this.fetchWithTimeout<AlertListResponse>(`/alerts?${params.toString()}`);
+    let items = [...this.liveState.alerts];
+    if (symbol) items = items.filter((a) => a.symbol === symbol.toUpperCase());
+    if (tier) items = items.filter((a) => a.tier.toLowerCase() === tier.toLowerCase());
+    return { count: items.length, items: items.slice(0, limit) };
+  }
+
+  public getLiveStateSync(): LiveStateSnapshot {
+    if (this.mode === 'binance') {
+      return this.binanceEngine.getLiveState();
+    }
+    return this.liveState;
   }
 
   public async getLiveState(): Promise<LiveStateSnapshot> {
-    if (this.demoMode) {
-      return this.liveState;
+    if (this.mode === 'binance') {
+      return this.binanceEngine.getLiveState();
     }
-    return this.fetchWithTimeout<LiveStateSnapshot>('/live/state');
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<LiveStateSnapshot>('/live/state');
+      } catch {}
+    }
+    return this.liveState;
   }
 
   public async getPipelineHealth(): Promise<PipelineHealth> {
-    if (this.demoMode) {
-      return this.pipelineHealth;
+    if (this.mode === 'binance') {
+      return this.binanceEngine.getPipelineHealth();
     }
-    return this.fetchWithTimeout<PipelineHealth>('/pipeline/health');
+    if (this.mode === 'fastapi') {
+      try {
+        return await this.fetchWithTimeout<PipelineHealth>('/pipeline/health');
+      } catch {}
+    }
+    return this.pipelineHealth;
   }
 }
 
