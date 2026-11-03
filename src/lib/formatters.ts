@@ -82,10 +82,27 @@ export function formatTime(
 
   let d: Date;
   if (typeof tsOrIso === 'number') {
-    // If < 10000000000, it's unix seconds; otherwise ms
-    d = new Date(tsOrIso < 1e11 ? tsOrIso * 1000 : tsOrIso);
+    if (tsOrIso > 1e14) {
+      d = new Date(Math.floor(tsOrIso / 1000));
+    } else if (tsOrIso > 1e11) {
+      d = new Date(tsOrIso);
+    } else {
+      d = new Date(tsOrIso * 1000);
+    }
   } else if (typeof tsOrIso === 'string') {
-    d = new Date(tsOrIso);
+    const trimmed = tsOrIso.trim();
+    if (/^\d+$/.test(trimmed)) {
+      const num = Number(trimmed);
+      if (num > 1e14) {
+        d = new Date(Math.floor(num / 1000));
+      } else if (num > 1e11) {
+        d = new Date(num);
+      } else {
+        d = new Date(num * 1000);
+      }
+    } else {
+      d = new Date(trimmed);
+    }
   } else {
     d = tsOrIso;
   }
