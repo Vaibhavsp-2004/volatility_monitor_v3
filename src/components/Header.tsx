@@ -18,11 +18,13 @@ import {
   AlertCircle,
   X,
   Menu,
+  Bot,
   LucideIcon,
 } from 'lucide-react';
 
 export type PageId =
   | 'live'
+  | 'agents'
   | 'historical'
   | 'event-study'
   | 'compare'
@@ -56,12 +58,13 @@ export const Header: React.FC<HeaderProps> = ({ activePage, onPageChange }) => {
 
   const navItems: { id: PageId; label: string; icon: LucideIcon }[] = [
     { id: 'live', label: 'Live Monitor', icon: Activity },
-    { id: 'historical', label: 'Historical Explorer', icon: BarChart3 },
+    { id: 'agents', label: 'Agents', icon: Bot },
+    { id: 'historical', label: 'Historical', icon: BarChart3 },
     { id: 'event-study', label: 'Event Study', icon: CalendarSearch },
     { id: 'compare', label: 'Compare', icon: Scale },
     { id: 'alerts', label: 'Alerts Log', icon: BellRing },
-    { id: 'pipeline', label: 'Data & Pipeline', icon: GitBranch },
-    { id: 'about', label: 'About / Methodology', icon: Info },
+    { id: 'pipeline', label: 'Pipeline', icon: GitBranch },
+    { id: 'about', label: 'Methodology', icon: Info },
   ];
 
   const handleRetry = async () => {

@@ -250,3 +250,187 @@ export interface AlertListResponse {
   count: number;
   items: AlertItem[];
 }
+
+export interface DetectorThresholds {
+  elevated_z: number;
+  high_z: number;
+  exit_z: number;
+  exit_confirm_minutes: number;
+  cooldown_minutes: number;
+  floor_default: number;
+  source: 'default' | 'agent_feedback' | 'manual';
+  updated_at: string;
+}
+
+export interface CacheSymbolStatus {
+  symbol: CoinSymbol;
+  candle_count: number;
+  target_candles: number;
+  coverage_hours: number;
+  coverage_days: number;
+  first_time: number | null;
+  last_time: number | null;
+  latest_close: number | null;
+  latest_vol_15m_bp: number | null;
+  latest_z: number | null;
+  avg_vol_15m_bp: number;
+  p95_vol_15m_bp: number;
+  max_z: number;
+}
+
+export interface CacheStatusSnapshot {
+  window_days: number;
+  max_candles_per_symbol: number;
+  cache_ready: boolean;
+  warming_up: boolean;
+  ws_connected: boolean;
+  ws_endpoint: string;
+  last_persisted_at: string | null;
+  cache_file_bytes: number;
+  thresholds: DetectorThresholds;
+  symbols: Record<CoinSymbol, CacheSymbolStatus>;
+}
+
+export interface AgentTimelineEntry {
+  step: number;
+  agent:
+    | 'Supervisor Agent'
+    | 'Anomaly Investigator'
+    | 'Market Analyst'
+    | 'News Intelligence'
+    | 'Risk Assessment'
+    | 'Final Report'
+    | 'Actions & Outputs';
+  status: 'completed' | 'skipped' | 'warning';
+  started_at: string;
+  completed_at: string;
+  duration_ms: number;
+  tools_used: string[];
+  summary: string;
+}
+
+export interface NewsSourceLink {
+  title: string;
+  uri: string;
+}
+
+export interface ThresholdSuggestion {
+  elevated_z: number;
+  high_z: number;
+  exit_z: number;
+  cooldown_minutes: number;
+  rationale: string;
+}
+
+export interface InvestigationReportPayload {
+  investigation_id: string;
+  symbol: CoinSymbol;
+  trigger_type: 'alert' | 'manual';
+  alert_id: string;
+  headline: string;
+  risk_level: 'Low' | 'Medium' | 'High' | 'Critical';
+  risk_score: number;
+  executive_summary: string;
+  supervisor_plan: string;
+  activated_agents: string[];
+  anomaly_findings: {
+    summary: string;
+    is_statistically_significant: boolean;
+    metrics: Record<string, unknown>;
+  };
+  market_findings: {
+    summary: string;
+    regime_note: string;
+    metrics: Record<string, unknown>;
+  };
+  news_findings: {
+    summary: string;
+    catalysts: string[];
+    sources: NewsSourceLink[];
+  };
+  risk_findings: {
+    summary: string;
+    risk_level: 'Low' | 'Medium' | 'High' | 'Critical';
+    risk_score: number;
+    alert_action: string;
+  };
+  recommended_actions: string[];
+  threshold_recommendation: string;
+  suggested_thresholds: ThresholdSuggestion | null;
+  telegram_status: {
+    dispatched: boolean;
+    detail: string;
+  };
+  timeline: AgentTimelineEntry[];
+  total_duration_ms: number;
+  created_at: string;
+}
+
+export interface SavedInvestigationRecord {
+  userId: string;
+  investigationId: string;
+  symbol: CoinSymbol;
+  triggerType: 'alert' | 'manual';
+  alertId: string;
+  riskLevel: 'Low' | 'Medium' | 'High' | 'Critical';
+  riskScore: number;
+  headline: string;
+  executiveSummary: string;
+  supervisorPlan: string;
+  activatedAgents: string[];
+  anomalySummary: string;
+  marketSummary: string;
+  newsSummary: string;
+  riskSummary: string;
+  recommendedActions: string[];
+  thresholdRecommendation: string;
+  feedbackApplied: boolean;
+  telegramDispatched: boolean;
+  timelineSteps: number;
+  totalDurationMs: number;
+  createdAt?: unknown;
+}
+
+export interface SavedAlertRecord {
+  userId: string;
+  alertId: string;
+  symbol: CoinSymbol;
+  tier: Tier;
+  time: string;
+  episodeStart: string;
+  vol15m: number;
+  baselineMean: number;
+  baselineStd: number;
+  z: number;
+  reason: string;
+  escalated: boolean;
+  createdAt?: unknown;
+}
+
+export interface SavedCacheSnapshot {
+  userId: string;
+  snapshotId: string;
+  symbol: CoinSymbol;
+  windowDays: number;
+  candleCount: number;
+  firstTime: number;
+  lastTime: number;
+  latestClose: number;
+  avgVol15mBp: number;
+  p95Vol15mBp: number;
+  maxZ: number;
+  createdAt?: unknown;
+}
+
+export interface DetectorConfigLog {
+  userId: string;
+  configId: string;
+  elevatedZ: number;
+  highZ: number;
+  exitZ: number;
+  cooldownMinutes: number;
+  source: 'default' | 'agent_feedback' | 'manual';
+  note: string;
+  createdAt?: unknown;
+}
+

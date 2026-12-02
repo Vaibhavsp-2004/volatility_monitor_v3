@@ -1,0 +1,371 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user profile root document for ownership and subcollection Master Gate checks.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 120
+        },
+        "photoURL": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
+    },
+    "SavedAlert": {
+      "title": "SavedAlert",
+      "description": "Persisted volatility spike alert detected from the Binance stream.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "alertId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "enum": ["BTCUSDT", "ETHUSDT", "SOLUSDT"],
+          "maxLength": 16
+        },
+        "tier": {
+          "type": "string",
+          "enum": ["Normal", "Elevated", "High"],
+          "maxLength": 16
+        },
+        "time": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "episodeStart": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "vol15m": {
+          "type": "number"
+        },
+        "baselineMean": {
+          "type": "number"
+        },
+        "baselineStd": {
+          "type": "number"
+        },
+        "z": {
+          "type": "number"
+        },
+        "reason": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "escalated": {
+          "type": "boolean"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "alertId",
+        "symbol",
+        "tier",
+        "time",
+        "episodeStart",
+        "vol15m",
+        "baselineMean",
+        "baselineStd",
+        "z",
+        "reason",
+        "escalated",
+        "createdAt"
+      ]
+    },
+    "AgentInvestigation": {
+      "title": "AgentInvestigation",
+      "description": "Stored LangGraph multi-agent investigation report and timeline summary.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "investigationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "enum": ["BTCUSDT", "ETHUSDT", "SOLUSDT"],
+          "maxLength": 16
+        },
+        "triggerType": {
+          "type": "string",
+          "enum": ["alert", "manual"],
+          "maxLength": 16
+        },
+        "alertId": {
+          "type": "string",
+          "maxLength": 128
+        },
+        "riskLevel": {
+          "type": "string",
+          "enum": ["Low", "Medium", "High", "Critical"],
+          "maxLength": 16
+        },
+        "riskScore": {
+          "type": "number"
+        },
+        "headline": {
+          "type": "string",
+          "maxLength": 240
+        },
+        "executiveSummary": {
+          "type": "string",
+          "maxLength": 2000
+        },
+        "supervisorPlan": {
+          "type": "string",
+          "maxLength": 1000
+        },
+        "activatedAgents": {
+          "type": "array"
+        },
+        "anomalySummary": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "marketSummary": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "newsSummary": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "riskSummary": {
+          "type": "string",
+          "maxLength": 1500
+        },
+        "recommendedActions": {
+          "type": "array"
+        },
+        "thresholdRecommendation": {
+          "type": "string",
+          "maxLength": 500
+        },
+        "feedbackApplied": {
+          "type": "boolean"
+        },
+        "telegramDispatched": {
+          "type": "boolean"
+        },
+        "timelineSteps": {
+          "type": "number"
+        },
+        "totalDurationMs": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "investigationId",
+        "symbol",
+        "triggerType",
+        "alertId",
+        "riskLevel",
+        "riskScore",
+        "headline",
+        "executiveSummary",
+        "supervisorPlan",
+        "activatedAgents",
+        "anomalySummary",
+        "marketSummary",
+        "newsSummary",
+        "riskSummary",
+        "recommendedActions",
+        "thresholdRecommendation",
+        "feedbackApplied",
+        "telegramDispatched",
+        "timelineSteps",
+        "totalDurationMs",
+        "createdAt"
+      ]
+    },
+    "CacheSnapshot": {
+      "title": "CacheSnapshot",
+      "description": "Persisted 7-day rolling Binance cache checkpoint metadata and statistics.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "snapshotId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "symbol": {
+          "type": "string",
+          "enum": ["BTCUSDT", "ETHUSDT", "SOLUSDT"],
+          "maxLength": 16
+        },
+        "windowDays": {
+          "type": "number"
+        },
+        "candleCount": {
+          "type": "number"
+        },
+        "firstTime": {
+          "type": "number"
+        },
+        "lastTime": {
+          "type": "number"
+        },
+        "latestClose": {
+          "type": "number"
+        },
+        "avgVol15mBp": {
+          "type": "number"
+        },
+        "p95Vol15mBp": {
+          "type": "number"
+        },
+        "maxZ": {
+          "type": "number"
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "snapshotId",
+        "symbol",
+        "windowDays",
+        "candleCount",
+        "firstTime",
+        "lastTime",
+        "latestClose",
+        "avgVol15mBp",
+        "p95Vol15mBp",
+        "maxZ",
+        "createdAt"
+      ]
+    },
+    "DetectorConfigLog": {
+      "title": "DetectorConfigLog",
+      "description": "Detector threshold tuning history from the Optional Feedback Loop or user overrides.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "configId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "elevatedZ": {
+          "type": "number"
+        },
+        "highZ": {
+          "type": "number"
+        },
+        "exitZ": {
+          "type": "number"
+        },
+        "cooldownMinutes": {
+          "type": "number"
+        },
+        "source": {
+          "type": "string",
+          "enum": ["default", "agent_feedback", "manual"],
+          "maxLength": 32
+        },
+        "note": {
+          "type": "string",
+          "maxLength": 300
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "userId",
+        "configId",
+        "elevatedZ",
+        "highZ",
+        "exitZ",
+        "cooldownMinutes",
+        "source",
+        "note",
+        "createdAt"
+      ]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "Authenticated user profile document."
+    },
+    "/users/{userId}/alerts/{alertId}": {
+      "schema": { "$ref": "#/entities/SavedAlert" },
+      "description": "Persisted volatility alerts for the signed-in user."
+    },
+    "/users/{userId}/investigations/{investigationId}": {
+      "schema": { "$ref": "#/entities/AgentInvestigation" },
+      "description": "Stored LangGraph multi-agent investigation reports."
+    },
+    "/users/{userId}/cacheSnapshots/{snapshotId}": {
+      "schema": { "$ref": "#/entities/CacheSnapshot" },
+      "description": "Persisted 7-day Binance cache checkpoints."
+    },
+    "/users/{userId}/detectorConfigs/{configId}": {
+      "schema": { "$ref": "#/entities/DetectorConfigLog" },
+      "description": "Threshold tuning history from the optional feedback loop."
+    }
+  }
+}

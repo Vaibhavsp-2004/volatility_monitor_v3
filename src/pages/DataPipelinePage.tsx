@@ -21,7 +21,7 @@ import {
 } from 'lucide-react';
 
 export const DataPipelinePage: React.FC = () => {
-  const { timeMode, pipelineHealth } = useApp();
+  const { timeMode, pipelineHealth, cacheStatus, refreshCacheStatus } = useApp();
 
   const [symbols, setSymbols] = useState<SymbolMeta[]>([]);
   const [quality, setQuality] = useState<Record<string, QualityMeta>>({});
@@ -238,6 +238,56 @@ export const DataPipelinePage: React.FC = () => {
               {formatAge(liveHealth.topics.vol.last_message_age_s)}
             </div>
           </div>
+        </div>
+      </div>
+
+      {/* 7-Day Rolling Binance Cache */}
+      <div className="p-6 rounded-xl bg-slate-900/80 border border-slate-800 shadow-xl space-y-4">
+        <div className="flex items-center justify-between flex-wrap gap-2">
+          <div>
+            <h3 className="text-sm font-bold text-slate-200 flex items-center gap-2">
+              <Layers size={16} className="text-emerald-400" />
+              7-Day Rolling Server Cache (1-Minute Binance Candles)
+            </h3>
+            <p className="text-xs text-slate-400">
+              In-memory + disk-persisted 7-day ring buffer ({cacheStatus?.max_candles_per_symbol?.toLocaleString() ?? '10,080'} 1m candles/symbol) powering instant chart hydration and LangGraph agent tools
+            </p>
+          </div>
+          <button
+            onClick={() => void refreshCacheStatus()}
+            className="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-200 text-xs font-mono border border-slate-700 cursor-pointer flex items-center gap-1.5"
+          >
+            <RefreshCw size={12} />
+            Sync Cache Stats
+          </button>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs font-mono">
+          {(['BTCUSDT', 'ETHUSDT', 'SOLUSDT'] as const).map((sym) => {
+            const c = cacheStatus?.symbols?.[sym];
+            return (
+              <div key={sym} className="p-4 rounded-xl bg-slate-950/70 border border-slate-800 space-y-2">
+                <div className="flex items-center justify-between">
+                  <CoinChip symbol={sym} size="sm" showName />
+                  <span className="text-emerald-400 font-bold">
+                    {c ? `${c.coverage_days}d cached` : 'Warming...'}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-400">
+                  <span>1m Candles:</span>
+                  <span className="text-slate-100 font-bold">
+                    {c ? `${c.candle_count.toLocaleString()} / ${c.target_candles.toLocaleString()}` : EM_DASH}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-slate-400">
+                  <span>Avg / p95 15m Vol:</span>
+                  <span className="text-cyan-300">
+                    {c ? `${c.avg_vol_15m_bp} / ${c.p95_vol_15m_bp} bp` : EM_DASH}
+                  </span>
+                </div>
+              </div>
+            );
+          })}
         </div>
       </div>
 

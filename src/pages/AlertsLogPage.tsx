@@ -32,10 +32,12 @@ import {
   ShieldCheck,
   AlertTriangle,
   Code2,
+  Bot,
+  Save,
 } from 'lucide-react';
 
 export const AlertsLogPage: React.FC = () => {
-  const { timeMode } = useApp();
+  const { timeMode, requestAgentInvestigation, user, persistAlert } = useApp();
 
   const [files, setFiles] = useState<string[]>(['alerts.jsonl']);
   const [selectedFile, setSelectedFile] = useState<string>('alerts.jsonl');
@@ -476,14 +478,38 @@ export const AlertsLogPage: React.FC = () => {
                       <tr className="bg-slate-950/80">
                         <td colSpan={9} className="p-4">
                           <div className="p-3 rounded-lg bg-slate-900 border border-slate-800 space-y-2">
-                            <div className="flex items-center justify-between text-[11px] font-mono text-cyan-400">
+                            <div className="flex items-center justify-between text-[11px] font-mono text-cyan-400 flex-wrap gap-2">
                               <span className="flex items-center gap-1.5 font-bold">
                                 <Code2 size={13} />
                                 Full Alert JSON Schema (Episode {alt.id})
                               </span>
-                              <span className="text-slate-400">
-                                Replay: {alt.replay ? 'true' : 'false'}
-                              </span>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    requestAgentInvestigation(alt);
+                                  }}
+                                  className="px-2.5 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                                >
+                                  <Bot size={11} />
+                                  Investigate with Agents
+                                </button>
+                                {user && (
+                                  <button
+                                    onClick={(e) => {
+                                      e.stopPropagation();
+                                      void persistAlert(alt);
+                                    }}
+                                    className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] flex items-center gap-1 border border-slate-700 cursor-pointer"
+                                  >
+                                    <Save size={11} />
+                                    Save to Firestore
+                                  </button>
+                                )}
+                                <span className="text-slate-400">
+                                  Replay: {alt.replay ? 'true' : 'false'}
+                                </span>
+                              </div>
                             </div>
                             <pre className="p-3 rounded bg-slate-950 text-[11px] font-mono text-slate-200 overflow-x-auto leading-relaxed border border-slate-800/80">
                               {JSON.stringify(alt, null, 2)}

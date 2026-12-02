@@ -1,11 +1,14 @@
 import {
+  AgentTimelineEntry,
   AlertItem,
   AlertListResponse,
+  CacheStatusSnapshot,
   CoinSymbol,
   CompareCorrelationResponse,
   CompareRollingResponse,
   ConnectionStatus,
   DataSourceMode,
+  DetectorThresholds,
   HistoryDistributionResponse,
   HistoryDrawdownResponse,
   HistoryHeatmapResponse,
@@ -13,6 +16,7 @@ import {
   HistoryRollingResponse,
   HistorySeriesResponse,
   HistoryYearlyResponse,
+  InvestigationReportPayload,
   LiveStateSnapshot,
   PipelineHealth,
   QualityMeta,
@@ -121,12 +125,28 @@ class ApiClient {
 
     if (mode === 'binance') {
       this.updateStatus('Binance Live');
+      this.hydrateFromServerCache();
       this.binanceEngine.start();
     } else if (mode === 'fastapi') {
       this.startRealStream();
     } else {
       this.startDemoStream();
       this.updateStatus('Demo');
+    }
+  }
+
+  private async hydrateFromServerCache() {
+    try {
+      const res = await fetch('/api/cache/live', { signal: AbortSignal.timeout(4000) });
+      if (res.ok) {
+        const cached = (await res.json()) as LiveStateSnapshot;
+        if (cached && cached.symbols) {
+          this.liveState = cached;
+          this.notifyListeners();
+        }
+      }
+    } catch {
+      // Server cache warming up or unreachable; BinanceLiveEngine handles direct connection
     }
   }
 
@@ -503,6 +523,18 @@ class ApiClient {
     maxPoints = 5000
   ): Promise<HistorySeriesResponse> {
     if (this.mode === 'binance') {
+      if (['1m', '5m', '15m', '1h', '4h'].includes(bucket)) {
+        try {
+          const res = await fetch(
+            `/api/cache/candles?symbol=${encodeURIComponent(symbol)}&bucket=${encodeURIComponent(bucket)}&days=7`,
+            { signal: AbortSignal.timeout(4500) }
+          );
+          if (res.ok) {
+            const cached = (await res.json()) as HistorySeriesResponse;
+            if (cached?.data?.length > 0) return cached;
+          }
+        } catch {}
+      }
       try {
         return await this.binanceEngine.fetchHistoricalSeries(symbol, bucket, maxPoints);
       } catch (err) {
@@ -567,7 +599,18 @@ class ApiClient {
   }
 
   public async getDistribution(symbol: string, bins = 60): Promise<HistoryDistributionResponse> {
-    if (this.mode === 'fastapi') {
+    if (this.mode === 'binance') {
+      try {
+        const res = await fetch(
+          `/api/cache/distribution?symbol=${encodeURIComponent(symbol)}&bins=${bins}`,
+          { signal: AbortSignal.timeout(4000) }
+        );
+        if (res.ok) {
+          const cached = (await res.json()) as HistoryDistributionResponse;
+          if (cached?.counts?.length > 0) return cached;
+        }
+      } catch {}
+    } else if (this.mode === 'fastapi') {
       try {
         return await this.fetchWithTimeout<HistoryDistributionResponse>(`/history/distribution?symbol=${encodeURIComponent(symbol)}&bins=${bins}`);
       } catch {}
@@ -601,7 +644,17 @@ class ApiClient {
   }
 
   public async getCorrelation(bucket = '1d', from?: string, to?: string): Promise<CompareCorrelationResponse> {
-    if (this.mode === 'fastapi') {
+    if (this.mode === 'binance' && bucket === '1h') {
+      try {
+        const res = await fetch('/api/cache/correlation?hours=168', {
+          signal: AbortSignal.timeout(4000),
+        });
+        if (res.ok) {
+          const cached = (await res.json()) as CompareCorrelationResponse;
+          if (cached?.n > 0) return cached;
+        }
+      } catch {}
+    } else if (this.mode === 'fastapi') {
       try {
         const params = new URLSearchParams({ bucket });
         if (from) params.set('from', from);
@@ -673,6 +726,12 @@ class ApiClient {
 
   public async getPipelineHealth(): Promise<PipelineHealth> {
     if (this.mode === 'binance') {
+      try {
+        const res = await fetch('/api/cache/health', { signal: AbortSignal.timeout(3000) });
+        if (res.ok) {
+          return (await res.json()) as PipelineHealth;
+        }
+      } catch {}
       return this.binanceEngine.getPipelineHealth();
     }
     if (this.mode === 'fastapi') {
@@ -681,6 +740,106 @@ class ApiClient {
       } catch {}
     }
     return this.pipelineHealth;
+  }
+
+  // ==========================================
+  // 7-Day Cache & LangGraph Agent Endpoints
+  // ==========================================
+
+  public async getCacheStatus(): Promise<CacheStatusSnapshot | null> {
+    try {
+      const res = await fetch('/api/cache/status', { signal: AbortSignal.timeout(4000) });
+      if (!res.ok) return null;
+      return (await res.json()) as CacheStatusSnapshot;
+    } catch {
+      return null;
+    }
+  }
+
+  public async updateDetectorThresholds(
+    thresholds: Partial<Pick<DetectorThresholds, 'elevated_z' | 'high_z' | 'exit_z' | 'cooldown_minutes'>>,
+    source: 'agent_feedback' | 'manual' = 'manual'
+  ): Promise<DetectorThresholds | null> {
+    const res = await fetch('/api/detector/thresholds', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ ...thresholds, source }),
+    });
+    if (!res.ok) {
+      throw new Error(`Failed to update detector thresholds (HTTP ${res.status})`);
+    }
+    const data = (await res.json()) as { thresholds: DetectorThresholds };
+    return data.thresholds;
+  }
+
+  public async runAgentInvestigation(
+    params: {
+      symbol: CoinSymbol;
+      triggerType: 'alert' | 'manual';
+      alert?: AlertItem | null;
+      includeNews?: boolean;
+      provider?: 'auto' | 'gemini' | 'openrouter';
+    },
+    callbacks?: {
+      onProgress?: (ev: {
+        node: string;
+        timelineEntry?: AgentTimelineEntry;
+        supervisorPlan?: string;
+        activatedAgents?: string[];
+      }) => void;
+    }
+  ): Promise<InvestigationReportPayload> {
+    const res = await fetch('/api/agents/investigate', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(params),
+    });
+
+    if (!res.ok || !res.body) {
+      throw new Error(`Agent orchestration request failed (HTTP ${res.status})`);
+    }
+
+    const reader = res.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = '';
+    let finalReport: InvestigationReportPayload | null = null;
+    let streamError: string | null = null;
+
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+
+      const chunks = buffer.split('\n\n');
+      buffer = chunks.pop() || '';
+
+      for (const chunk of chunks) {
+        const lines = chunk.split('\n');
+        let eventName = 'message';
+        let dataLine = '';
+        for (const line of lines) {
+          if (line.startsWith('event: ')) eventName = line.slice(7).trim();
+          else if (line.startsWith('data: ')) dataLine += line.slice(6);
+        }
+        if (!dataLine) continue;
+        const parsed = JSON.parse(dataLine);
+        if (eventName === 'progress') {
+          callbacks?.onProgress?.(parsed);
+        } else if (eventName === 'complete') {
+          finalReport = parsed as InvestigationReportPayload;
+        } else if (eventName === 'error') {
+          streamError = parsed.message || 'Agent orchestration error';
+        }
+      }
+    }
+
+    if (streamError) {
+      throw new Error(streamError);
+    }
+    if (!finalReport) {
+      throw new Error('Agent orchestration ended without returning a final investigation report.');
+    }
+    return finalReport;
   }
 }
 

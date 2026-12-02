@@ -1,0 +1,244 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function hasValidUserParent(userId) {
+      return exists(/databases/$(database)/documents/users/$(userId)) &&
+        get(/databases/$(database)/documents/users/$(userId)).data.uid == request.auth.uid;
+    }
+
+    function isValidSymbol(sym) {
+      return sym is string && sym.size() <= 16 && sym in ['BTCUSDT', 'ETHUSDT', 'SOLUSDT'];
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'createdAt', 'updatedAt']) &&
+        data.keys().hasOnly(['uid', 'displayName', 'photoURL', 'createdAt', 'updatedAt']) &&
+        isValidId(data.uid) &&
+        data.uid == request.auth.uid &&
+        data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 120 &&
+        (!data.keys().hasAny(['photoURL']) || (data.photoURL is string && data.photoURL.size() <= 500)) &&
+        data.createdAt is timestamp &&
+        data.updatedAt is timestamp;
+    }
+
+    function isValidSavedAlert(data) {
+      return data.keys().hasAll([
+          'userId', 'alertId', 'symbol', 'tier', 'time', 'episodeStart',
+          'vol15m', 'baselineMean', 'baselineStd', 'z', 'reason', 'escalated', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'alertId', 'symbol', 'tier', 'time', 'episodeStart',
+          'vol15m', 'baselineMean', 'baselineStd', 'z', 'reason', 'escalated', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.alertId) &&
+        isValidSymbol(data.symbol) &&
+        data.tier is string && data.tier.size() <= 16 && data.tier in ['Normal', 'Elevated', 'High'] &&
+        data.time is string && data.time.size() <= 64 &&
+        data.episodeStart is string && data.episodeStart.size() <= 64 &&
+        data.vol15m is number &&
+        data.baselineMean is number &&
+        data.baselineStd is number &&
+        data.z is number &&
+        data.reason is string && data.reason.size() <= 500 &&
+        data.escalated is bool &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidAgentInvestigation(data) {
+      return data.keys().hasAll([
+          'userId', 'investigationId', 'symbol', 'triggerType', 'alertId',
+          'riskLevel', 'riskScore', 'headline', 'executiveSummary', 'supervisorPlan',
+          'activatedAgents', 'anomalySummary', 'marketSummary', 'newsSummary', 'riskSummary',
+          'recommendedActions', 'thresholdRecommendation', 'feedbackApplied',
+          'telegramDispatched', 'timelineSteps', 'totalDurationMs', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'investigationId', 'symbol', 'triggerType', 'alertId',
+          'riskLevel', 'riskScore', 'headline', 'executiveSummary', 'supervisorPlan',
+          'activatedAgents', 'anomalySummary', 'marketSummary', 'newsSummary', 'riskSummary',
+          'recommendedActions', 'thresholdRecommendation', 'feedbackApplied',
+          'telegramDispatched', 'timelineSteps', 'totalDurationMs', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.investigationId) &&
+        isValidSymbol(data.symbol) &&
+        data.triggerType is string && data.triggerType.size() <= 16 && data.triggerType in ['alert', 'manual'] &&
+        data.alertId is string && data.alertId.size() <= 128 &&
+        data.riskLevel is string && data.riskLevel.size() <= 16 && data.riskLevel in ['Low', 'Medium', 'High', 'Critical'] &&
+        data.riskScore is number && data.riskScore >= 0 && data.riskScore <= 100 &&
+        data.headline is string && data.headline.size() <= 240 &&
+        data.executiveSummary is string && data.executiveSummary.size() <= 2000 &&
+        data.supervisorPlan is string && data.supervisorPlan.size() <= 1000 &&
+        data.activatedAgents is list && data.activatedAgents.size() >= 1 && data.activatedAgents.size() <= 4 &&
+        data.activatedAgents[0] is string && data.activatedAgents[0].size() <= 64 &&
+        data.anomalySummary is string && data.anomalySummary.size() <= 1500 &&
+        data.marketSummary is string && data.marketSummary.size() <= 1500 &&
+        data.newsSummary is string && data.newsSummary.size() <= 1500 &&
+        data.riskSummary is string && data.riskSummary.size() <= 1500 &&
+        data.recommendedActions is list && data.recommendedActions.size() <= 10 &&
+        (data.recommendedActions.size() == 0 || (data.recommendedActions[0] is string && data.recommendedActions[0].size() <= 300)) &&
+        data.thresholdRecommendation is string && data.thresholdRecommendation.size() <= 500 &&
+        data.feedbackApplied is bool &&
+        data.telegramDispatched is bool &&
+        data.timelineSteps is number && data.timelineSteps >= 1 && data.timelineSteps <= 20 &&
+        data.totalDurationMs is number && data.totalDurationMs >= 0 &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidCacheSnapshot(data) {
+      return data.keys().hasAll([
+          'userId', 'snapshotId', 'symbol', 'windowDays', 'candleCount',
+          'firstTime', 'lastTime', 'latestClose', 'avgVol15mBp', 'p95Vol15mBp', 'maxZ', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'snapshotId', 'symbol', 'windowDays', 'candleCount',
+          'firstTime', 'lastTime', 'latestClose', 'avgVol15mBp', 'p95Vol15mBp', 'maxZ', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.snapshotId) &&
+        isValidSymbol(data.symbol) &&
+        data.windowDays is number && data.windowDays >= 1 && data.windowDays <= 30 &&
+        data.candleCount is number && data.candleCount >= 0 &&
+        data.firstTime is number &&
+        data.lastTime is number &&
+        data.latestClose is number &&
+        data.avgVol15mBp is number &&
+        data.p95Vol15mBp is number &&
+        data.maxZ is number &&
+        data.createdAt is timestamp;
+    }
+
+    function isValidDetectorConfigLog(data) {
+      return data.keys().hasAll([
+          'userId', 'configId', 'elevatedZ', 'highZ', 'exitZ',
+          'cooldownMinutes', 'source', 'note', 'createdAt'
+        ]) &&
+        data.keys().hasOnly([
+          'userId', 'configId', 'elevatedZ', 'highZ', 'exitZ',
+          'cooldownMinutes', 'source', 'note', 'createdAt'
+        ]) &&
+        isValidId(data.userId) &&
+        data.userId == request.auth.uid &&
+        isValidId(data.configId) &&
+        data.elevatedZ is number && data.elevatedZ >= 1 && data.elevatedZ <= 10 &&
+        data.highZ is number && data.highZ >= 2 && data.highZ <= 15 &&
+        data.exitZ is number && data.exitZ >= 0.5 && data.exitZ <= 5 &&
+        data.cooldownMinutes is number && data.cooldownMinutes >= 1 && data.cooldownMinutes <= 180 &&
+        data.source is string && data.source.size() <= 32 && data.source in ['default', 'agent_feedback', 'manual'] &&
+        data.note is string && data.note.size() <= 300 &&
+        data.createdAt is timestamp;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow create: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time;
+      allow update: if isOwner(userId) &&
+        isValidId(userId) &&
+        isValidUserProfile(incoming()) &&
+        incoming().uid == existing().uid &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time &&
+        incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+
+      match /alerts/{alertId} {
+        allow get: if isOwner(userId) && isValidId(alertId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(alertId) &&
+          isValidSavedAlert(incoming()) &&
+          incoming().alertId == alertId &&
+          incoming().createdAt == request.time &&
+          hasValidUserParent(userId);
+        allow update: if isOwner(userId) &&
+          isValidId(alertId) &&
+          isValidSavedAlert(incoming()) &&
+          incoming().userId == existing().userId &&
+          incoming().alertId == existing().alertId &&
+          incoming().createdAt == existing().createdAt &&
+          hasValidUserParent(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['tier', 'vol15m', 'z', 'reason', 'escalated']);
+        allow delete: if isOwner(userId) && isValidId(alertId);
+      }
+
+      match /investigations/{investigationId} {
+        allow get: if isOwner(userId) && isValidId(investigationId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(investigationId) &&
+          isValidAgentInvestigation(incoming()) &&
+          incoming().investigationId == investigationId &&
+          incoming().createdAt == request.time &&
+          hasValidUserParent(userId);
+        allow update: if isOwner(userId) &&
+          isValidId(investigationId) &&
+          isValidAgentInvestigation(incoming()) &&
+          existing().feedbackApplied == false &&
+          incoming().feedbackApplied == true &&
+          incoming().userId == existing().userId &&
+          incoming().investigationId == existing().investigationId &&
+          incoming().createdAt == existing().createdAt &&
+          hasValidUserParent(userId) &&
+          incoming().diff(existing()).affectedKeys().hasOnly(['feedbackApplied']);
+        allow delete: if isOwner(userId) && isValidId(investigationId);
+      }
+
+      match /cacheSnapshots/{snapshotId} {
+        allow get: if isOwner(userId) && isValidId(snapshotId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(snapshotId) &&
+          isValidCacheSnapshot(incoming()) &&
+          incoming().snapshotId == snapshotId &&
+          incoming().createdAt == request.time &&
+          hasValidUserParent(userId);
+        allow delete: if isOwner(userId) && isValidId(snapshotId);
+      }
+
+      match /detectorConfigs/{configId} {
+        allow get: if isOwner(userId) && isValidId(configId);
+        allow list: if isOwner(userId) && resource.data.userId == request.auth.uid;
+        allow create: if isOwner(userId) &&
+          isValidId(configId) &&
+          isValidDetectorConfigLog(incoming()) &&
+          incoming().configId == configId &&
+          incoming().createdAt == request.time &&
+          hasValidUserParent(userId);
+        allow delete: if isOwner(userId) && isValidId(configId);
+      }
+    }
+  }
+}

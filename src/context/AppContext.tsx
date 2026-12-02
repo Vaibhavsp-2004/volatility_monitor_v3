@@ -1,14 +1,35 @@
-import React, { createContext, useContext, useEffect, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useState } from 'react';
+import { onAuthStateChanged, signInWithPopup, signOut, type User } from 'firebase/auth';
 import {
   AlertItem,
+  CacheStatusSnapshot,
   CoinSymbol,
   ConnectionStatus,
   DataSourceMode,
+  DetectorConfigLog,
+  DetectorThresholds,
+  InvestigationReportPayload,
   LiveStateSnapshot,
   PipelineHealth,
+  SavedAlertRecord,
+  SavedCacheSnapshot,
+  SavedInvestigationRecord,
   TimeMode,
 } from '../types';
 import { api, getStoredValue, setStoredValue } from '../lib/api';
+import { auth, googleAuthProvider } from '../lib/firebase';
+import {
+  ensureUserProfile,
+  markInvestigationFeedbackApplied,
+  saveAlertRecord,
+  saveCacheSnapshotRecord,
+  saveDetectorConfigLog,
+  saveInvestigationRecord,
+  subscribeUserAlerts,
+  subscribeUserCacheSnapshots,
+  subscribeUserDetectorConfigs,
+  subscribeUserInvestigations,
+} from '../lib/firestoreStore';
 
 interface AppContextValue {
   timeMode: TimeMode;
@@ -35,6 +56,36 @@ interface AppContextValue {
   showBackendUnreachableBanner: boolean;
   dismissBackendBanner: () => void;
   checkBackendConnection: () => Promise<boolean>;
+
+  // 7-day Cache & Thresholds
+  cacheStatus: CacheStatusSnapshot | null;
+  refreshCacheStatus: () => Promise<void>;
+  applyThresholds: (
+    thresholds: Partial<Pick<DetectorThresholds, 'elevated_z' | 'high_z' | 'exit_z' | 'cooldown_minutes'>>,
+    source: 'agent_feedback' | 'manual',
+    note: string,
+    investigationId?: string
+  ) => Promise<DetectorThresholds | null>;
+
+  // Firebase Auth & Firestore Persistence
+  user: User | null;
+  authReady: boolean;
+  signInWithGoogle: () => Promise<void>;
+  signOutUser: () => Promise<void>;
+  savedInvestigations: SavedInvestigationRecord[];
+  savedAlerts: SavedAlertRecord[];
+  cacheSnapshots: SavedCacheSnapshot[];
+  detectorConfigLogs: DetectorConfigLog[];
+  persistInvestigation: (report: InvestigationReportPayload) => Promise<void>;
+  persistAlert: (alert: AlertItem) => Promise<void>;
+  persistCacheSnapshot: (symbol: CoinSymbol) => Promise<void>;
+
+  // Cross-page Alert -> Agent Investigation Handoff
+  pendingInvestigationAlert: AlertItem | null;
+  clearPendingInvestigationAlert: () => void;
+  requestAgentInvestigation: (alert: AlertItem) => void;
+  onNavigateToAgents?: () => void;
+  registerNavigateToAgents: (fn: () => void) => void;
 }
 
 const AppContext = createContext<AppContextValue | null>(null);
@@ -70,6 +121,20 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [showBackendUnreachableBanner, setShowBackendUnreachableBanner] = useState(false);
 
+  // 7-day server cache state
+  const [cacheStatus, setCacheStatus] = useState<CacheStatusSnapshot | null>(null);
+
+  // Firebase Auth & Firestore state
+  const [user, setUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [savedInvestigations, setSavedInvestigations] = useState<SavedInvestigationRecord[]>([]);
+  const [savedAlerts, setSavedAlerts] = useState<SavedAlertRecord[]>([]);
+  const [cacheSnapshots, setCacheSnapshots] = useState<SavedCacheSnapshot[]>([]);
+  const [detectorConfigLogs, setDetectorConfigLogs] = useState<DetectorConfigLog[]>([]);
+
+  const [pendingInvestigationAlert, setPendingInvestigationAlert] = useState<AlertItem | null>(null);
+  const [navigateToAgentsFn, setNavigateToAgentsFn] = useState<(() => void) | undefined>(undefined);
+
   // Sync theme to <html> tag
   useEffect(() => {
     const root = document.documentElement;
@@ -99,6 +164,99 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
       unsubAlerts();
     };
   }, []);
+
+  const refreshCacheStatus = useCallback(async () => {
+    const st = await api.getCacheStatus();
+    if (st) setCacheStatus(st);
+  }, []);
+
+  // Poll 7-day server cache status
+  useEffect(() => {
+    void refreshCacheStatus();
+    const timer = setInterval(() => {
+      void refreshCacheStatus();
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [refreshCacheStatus]);
+
+  // Firebase Auth listener
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, async (nextUser) => {
+      setUser(nextUser);
+      setAuthReady(true);
+      if (nextUser) {
+        try {
+          await ensureUserProfile(nextUser);
+        } catch (err) {
+          console.error('Failed to ensure user profile:', err);
+        }
+      } else {
+        setSavedInvestigations([]);
+        setSavedAlerts([]);
+        setCacheSnapshots([]);
+        setDetectorConfigLogs([]);
+      }
+    });
+    return () => unsub();
+  }, []);
+
+  // Firestore real-time subscriptions once authenticated
+  useEffect(() => {
+    if (!authReady || !user) return;
+    const unsubInv = subscribeUserInvestigations(user.uid, setSavedInvestigations);
+    const unsubAlerts = subscribeUserAlerts(user.uid, setSavedAlerts);
+    const unsubSnaps = subscribeUserCacheSnapshots(user.uid, setCacheSnapshots);
+    const unsubCfgs = subscribeUserDetectorConfigs(user.uid, setDetectorConfigLogs);
+
+    return () => {
+      unsubInv();
+      unsubAlerts();
+      unsubSnaps();
+      unsubCfgs();
+    };
+  }, [authReady, user]);
+
+  const signInWithGoogle = async () => {
+    await signInWithPopup(auth, googleAuthProvider);
+  };
+
+  const signOutUser = async () => {
+    await signOut(auth);
+  };
+
+  const persistInvestigation = async (report: InvestigationReportPayload) => {
+    if (!user) return;
+    await saveInvestigationRecord(user.uid, report);
+  };
+
+  const persistAlert = async (alert: AlertItem) => {
+    if (!user) return;
+    await saveAlertRecord(user.uid, alert);
+  };
+
+  const persistCacheSnapshot = async (symbol: CoinSymbol) => {
+    if (!user || !cacheStatus) return;
+    const symStatus = cacheStatus.symbols[symbol];
+    if (!symStatus) return;
+    await saveCacheSnapshotRecord(user.uid, symStatus, cacheStatus.window_days);
+  };
+
+  const applyThresholds = async (
+    thresholds: Partial<Pick<DetectorThresholds, 'elevated_z' | 'high_z' | 'exit_z' | 'cooldown_minutes'>>,
+    source: 'agent_feedback' | 'manual',
+    note: string,
+    investigationId?: string
+  ) => {
+    const updated = await api.updateDetectorThresholds(thresholds, source);
+    await refreshCacheStatus();
+    if (user && updated) {
+      await saveDetectorConfigLog(user.uid, updated, note);
+      if (investigationId) {
+        await markInvestigationFeedbackApplied(user.uid, investigationId);
+      }
+    }
+    return updated;
+  };
 
   const setTimeMode = (mode: TimeMode) => {
     setTimeModeState(mode);
@@ -159,6 +317,19 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
     setLatestAlert(null);
   };
 
+  const registerNavigateToAgents = useCallback((fn: () => void) => {
+    setNavigateToAgentsFn(() => fn);
+  }, []);
+
+  const requestAgentInvestigation = (alert: AlertItem) => {
+    setPendingInvestigationAlert(alert);
+    navigateToAgentsFn?.();
+  };
+
+  const clearPendingInvestigationAlert = () => {
+    setPendingInvestigationAlert(null);
+  };
+
   return (
     <AppContext.Provider
       value={{
@@ -186,6 +357,25 @@ export const AppProvider: React.FC<{ children: React.ReactNode }> = ({ children 
         showBackendUnreachableBanner,
         dismissBackendBanner,
         checkBackendConnection,
+        cacheStatus,
+        refreshCacheStatus,
+        applyThresholds,
+        user,
+        authReady,
+        signInWithGoogle,
+        signOutUser,
+        savedInvestigations,
+        savedAlerts,
+        cacheSnapshots,
+        detectorConfigLogs,
+        persistInvestigation,
+        persistAlert,
+        persistCacheSnapshot,
+        pendingInvestigationAlert,
+        clearPendingInvestigationAlert,
+        requestAgentInvestigation,
+        onNavigateToAgents: navigateToAgentsFn,
+        registerNavigateToAgents,
       }}
     >
       {children}

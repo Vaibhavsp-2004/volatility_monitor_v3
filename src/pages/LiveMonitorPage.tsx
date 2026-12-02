@@ -45,6 +45,8 @@ import {
   ArrowDownRight,
   Info,
   Maximize2,
+  Bot,
+  Save,
 } from 'lucide-react';
 
 export const LiveMonitorPage: React.FC = () => {
@@ -57,6 +59,9 @@ export const LiveMonitorPage: React.FC = () => {
     dataMode,
     setSettingsOpen,
     isDemoMode,
+    requestAgentInvestigation,
+    user,
+    persistAlert,
   } = useApp();
 
   const [distributionData, setDistributionData] = useState<HistoryDistributionResponse | null>(null);
@@ -847,13 +852,37 @@ export const LiveMonitorPage: React.FC = () => {
                       </div>
 
                       {isExpanded && (
-                        <div className="mt-2.5 pt-2 border-t border-slate-800/70 text-xs text-slate-300 font-mono space-y-1">
+                        <div className="mt-2.5 pt-2 border-t border-slate-800/70 text-xs text-slate-300 font-mono space-y-2">
                           <p className="text-[11px] text-amber-200/90 leading-relaxed">
                             {alert.reason}
                           </p>
                           <div className="text-[10px] text-slate-400">
                             Baseline mean: {formatBpMin(alert.baseline_mean)} | std:{' '}
                             {formatBpMin(alert.baseline_std)}
+                          </div>
+                          <div className="flex items-center gap-2 pt-1">
+                            <button
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                requestAgentInvestigation(alert);
+                              }}
+                              className="px-2.5 py-1 rounded bg-purple-600/90 hover:bg-purple-500 text-white text-[10px] font-bold flex items-center gap-1 cursor-pointer"
+                            >
+                              <Bot size={11} />
+                              Investigate with LangGraph Agents
+                            </button>
+                            {user && (
+                              <button
+                                onClick={(e) => {
+                                  e.stopPropagation();
+                                  void persistAlert(alert);
+                                }}
+                                className="px-2 py-1 rounded bg-slate-800 hover:bg-slate-700 text-slate-200 text-[10px] flex items-center gap-1 border border-slate-700 cursor-pointer"
+                              >
+                                <Save size={11} />
+                                Save Alert
+                              </button>
+                            )}
                           </div>
                         </div>
                       )}

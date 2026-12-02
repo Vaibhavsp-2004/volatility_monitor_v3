@@ -1,9 +1,11 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { AppProvider, useApp } from './context/AppContext';
 import { Header, PageId } from './components/Header';
 import { Footer } from './components/Footer';
 import { SettingsModal } from './components/SettingsModal';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LiveMonitorPage } from './pages/LiveMonitorPage';
+import { AgentOrchestrationPage } from './pages/AgentOrchestrationPage';
 import { HistoricalExplorerPage } from './pages/HistoricalExplorerPage';
 import { EventStudyPage } from './pages/EventStudyPage';
 import { ComparePage } from './pages/ComparePage';
@@ -13,11 +15,21 @@ import { AboutMethodologyPage } from './pages/AboutMethodologyPage';
 import { CoinChip } from './components/CoinChip';
 import { TierBadge } from './components/TierBadge';
 import { formatZScore, formatTime } from './lib/formatters';
-import { Flame, X } from 'lucide-react';
+import { Bot, Flame, X } from 'lucide-react';
 
 const MainContent: React.FC = () => {
   const [activePage, setActivePage] = useState<PageId>('live');
-  const { latestAlert, clearLatestAlertToast, timeMode } = useApp();
+  const {
+    latestAlert,
+    clearLatestAlertToast,
+    timeMode,
+    registerNavigateToAgents,
+    requestAgentInvestigation,
+  } = useApp();
+
+  useEffect(() => {
+    registerNavigateToAgents(() => setActivePage('agents'));
+  }, [registerNavigateToAgents]);
 
   return (
     <div className="min-h-screen flex flex-col bg-slate-950 text-slate-100 transition-colors">
@@ -26,6 +38,7 @@ const MainContent: React.FC = () => {
       {/* Main Container */}
       <main className="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 py-6">
         {activePage === 'live' && <LiveMonitorPage />}
+        {activePage === 'agents' && <AgentOrchestrationPage />}
         {activePage === 'historical' && <HistoricalExplorerPage />}
         {activePage === 'event-study' && <EventStudyPage />}
         {activePage === 'compare' && <ComparePage />}
@@ -54,7 +67,7 @@ const MainContent: React.FC = () => {
               >
                 <Flame size={18} />
               </div>
-              <div className="space-y-1">
+              <div className="space-y-1.5">
                 <div className="flex items-center gap-2">
                   <span className="font-bold text-xs uppercase tracking-wider">
                     {latestAlert.escalated ? 'Tier Escalation Detected' : 'New Volatility Alert'}
@@ -63,9 +76,22 @@ const MainContent: React.FC = () => {
                   <TierBadge tier={latestAlert.tier} size="sm" />
                 </div>
                 <p className="text-xs font-mono leading-relaxed">{latestAlert.reason}</p>
-                <div className="text-[10px] font-mono opacity-80">
-                  Time: {formatTime(latestAlert.time, timeMode, 'time')} | Z-Score:{' '}
-                  {formatZScore(latestAlert.z)}
+                <div className="flex items-center justify-between gap-2 pt-1">
+                  <span className="text-[10px] font-mono opacity-80">
+                    Time: {formatTime(latestAlert.time, timeMode, 'time')} | Z-Score:{' '}
+                    {formatZScore(latestAlert.z)}
+                  </span>
+                  <button
+                    onClick={() => {
+                      const al = latestAlert;
+                      clearLatestAlertToast();
+                      requestAgentInvestigation(al);
+                    }}
+                    className="px-2 py-1 rounded bg-purple-600 hover:bg-purple-500 text-white text-[10px] font-mono font-bold flex items-center gap-1 cursor-pointer"
+                  >
+                    <Bot size={11} />
+                    Investigate
+                  </button>
                 </div>
               </div>
             </div>
@@ -89,9 +115,11 @@ const MainContent: React.FC = () => {
 
 export function App() {
   return (
-    <AppProvider>
-      <MainContent />
-    </AppProvider>
+    <ErrorBoundary>
+      <AppProvider>
+        <MainContent />
+      </AppProvider>
+    </ErrorBoundary>
   );
 }
 
